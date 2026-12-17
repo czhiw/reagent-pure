@@ -16,3 +16,7 @@ __pycache__/
 *.pem
 *.key
 *.cer
+
+# 构建日志
+build/*.log
+build/*.log.err
