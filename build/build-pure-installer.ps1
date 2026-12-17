@@ -7,7 +7,7 @@
 #                  -ToolchainDir <完整版 build 目录（提供 node/jre/git/electron/nsis 等构建工具链）>
 # ============================================================================
 param(
-    [string]$Version = "0.1.0",
+    [string]$Version = "0.12.0",
     [switch]$SkipDownload,
     [string]$AppZip = "",
     [string]$ToolchainDir = ""
@@ -35,7 +35,7 @@ $candidates += (Join-Path $BuildDir "toolchain")
 $candidates += (Join-Path (Split-Path -Parent $RepoRoot) "48reagent-for-window\build")
 $Toolchain = $null
 foreach ($c in $candidates) {
-    if ($c -and (Test-Path (Join-Path $c "tools\nsis-src\electron-builder-binaries-nsis-3.0.5.0\sis\makensis.exe"))) { $Toolchain = (Resolve-Path $c).Path; break }
+    if ($c -and (Test-Path (Join-Path $c "tools\nsis-src\electron-builder-binaries-nsis-3.0.5.0\nsis\makensis.exe"))) { $Toolchain = (Resolve-Path $c).Path; break }
 }
 if (-not $Toolchain) { throw "找不到构建工具链（需包含 tools\nsis-src\...\makensis.exe）。用 -ToolchainDir 指定完整版 build 目录，例如 D:\code\48reagent-for-window\build" }
 $ToolchainRepo = Split-Path -Parent $Toolchain
@@ -56,7 +56,7 @@ $NodeVersion = "24.21.0"
 $JreZip      = "OpenJDK21U-jre_x64_windows_hotspot_21.0.13.1_2.zip"
 $JreDir      = "jdk-21.0.13.1+2-jre"
 $PiVersion   = "1.6.1"   # 1.6.x 删除了 --mcp/--workflow，由 bin\pi-shim.mjs 做兼容垫片
-$Makensis    = Join-Path $ToolsDir "nsis-src\electron-builder-binaries-nsis-3.0.5.0\sis\makensis.exe"
+$Makensis    = Join-Path $ToolsDir "nsis-src\electron-builder-binaries-nsis-3.0.5.0\nsis\makensis.exe"
 
 function Write-Step($msg) { Write-Host "`n==> $msg" -ForegroundColor Cyan }
 function Write-Ok($msg)   { Write-Host "    OK  $msg" -ForegroundColor Green }
@@ -258,7 +258,11 @@ if (-not (Test-Path $PayloadBin)) { throw "缺少纯净版脚本集：$PayloadBi
 if ($LASTEXITCODE -ne 0) { throw "生成图标失败" }
 New-Item -ItemType Directory -Force -Path (Join-Path $StageDir "bin") | Out-Null
 Copy-Item (Join-Path $PayloadBin "*") (Join-Path $StageDir "bin") -Recurse -Force
-Copy-Item (Join-Path $PayloadDir "README.txt") (Join-Path $StageDir "README.txt") -Force
+$readmeNoModel = Join-Path $PayloadDir "README-nomodel.txt"
+if (-not (Test-Path $readmeNoModel)) { $readmeNoModel = Join-Path $RepoRoot "build\payload-README-nomodel.txt" }
+if (-not (Test-Path $readmeNoModel)) { $readmeNoModel = Join-Path $BuildDir "payload\README-nomodel.txt" }
+if (-not (Test-Path $readmeNoModel)) { throw "缺少无模型版使用说明 README-nomodel.txt" }
+Copy-Item $readmeNoModel (Join-Path $StageDir "README.txt") -Force
 Write-Ok "payload"
 
 Write-Step "替换 HTTPS 证书（带 SAN：localhost / 127.0.0.1，安装时写入受信任根）"
@@ -300,7 +304,7 @@ $clientMb = [int](((Get-ChildItem $clientDir -Recurse -File | Measure-Object -Pr
 Write-Ok "client 组装完成（$clientMb MB）"
 
 Write-Step "应用定制补丁（上传上限 1024MB / 企业名称留空 / 授权页 / 引导接口）"
-& (Join-Path $StageDir "runtime\node\node.exe") (Join-Path $ToolsDir "patch-app.mjs") (Join-Path $StageDir "app")
+& (Join-Path $StageDir "runtime\node\node.exe") (Join-Path $ToolsDir "patch-app.mjs") (Join-Path $StageDir "app") "--no-model-service"
 if ($LASTEXITCODE -ne 0) { throw "应用补丁失败" }
 Write-Ok "定制补丁"
 
@@ -313,14 +317,14 @@ Push-Location $InstallerDir
 try {
     # 关键：纯净版必须显式传 /DSTAGE 指向 stage-pure，
     # nsi 里的默认 STAGE 是 "..\stage"（完整版 stage），不传就会把完整版（含 codebuddy/frpc）打进去
-    & $Makensis /V2 "/DVERSION=$Version" "/DSTAGE=$StageDir" reagent-pure.nsi
+    & $Makensis /V2 "/DVERSION=$Version" "/DSTAGE=$StageDir" "/DICON=$(Join-Path $ToolsDir 'icon\reagent.ico')" reagent-pure.nsi
     if ($LASTEXITCODE -ne 0) { throw "makensis 失败" }
 } finally { Pop-Location }
 
-$setup = Join-Path $OutDir "Reagent-Pure-Setup-$Version-x64.exe"
-Copy-Item $setup (Join-Path $VerDir "Reagent-Pure-Setup-$Version-x64.exe") -Force
+$setup = Join-Path $OutDir "Reagent-Setup-$Version-x64.exe"
+Copy-Item $setup (Join-Path $VerDir "Reagent-Setup-$Version-x64.exe") -Force
 $hash = (Get-FileHash $setup -Algorithm SHA256).Hash
 Write-Step "完成"
-Write-Host "    产物: $VerDir\Reagent-Pure-Setup-$Version-x64.exe" -ForegroundColor Yellow
+Write-Host "    产物: $VerDir\Reagent-Setup-$Version-x64.exe" -ForegroundColor Yellow
 Write-Host "    大小: $([math]::Round((Get-Item $setup).Length/1MB,1)) MB" -ForegroundColor Yellow
 Write-Host "    SHA256: $hash" -ForegroundColor Yellow
